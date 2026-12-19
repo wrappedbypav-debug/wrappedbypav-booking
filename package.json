@@ -1,0 +1,1 @@
+{"name":"wrappedbypav","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"build":"node build.ts","start":"node preview.mjs","lint":"node --check build.ts && node --check content.ts && node --check public/site.js && node --check preview.mjs"}}
