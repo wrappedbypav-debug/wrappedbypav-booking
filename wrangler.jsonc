@@ -12,7 +12,7 @@
   "d1_databases": [{
     "binding": "BOOKINGS",
     "database_name": "wrappedbypav-bookings",
-    "database_id": ""database_id": "5eb713b3-f4e4-43cf-9a3e-6ef2d9e6c27b""
+    "database_id": "5eb713b3-f4e4-43cf-9a3e-6ef2d9e6c27b""
   }],
   "ratelimits": [{
     "name": "BOOKING_LIMIT",
