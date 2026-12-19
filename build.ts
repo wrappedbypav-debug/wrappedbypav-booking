@@ -49,8 +49,25 @@ for(const s of services) article('/services/'+s.id+'/',s.title,s.summary,`<p cla
 article('/privacy/','Privacy policy','How the website handles enquiry information.','<p>When you request an appointment, the studio receives your contact details, vehicle information, preferred date and notes. These are stored on Cloudflare to review, schedule and manage your request. The private status link shows your booking status and confirmed times. Keep it private. Contact the studio using the business email in the footer for questions about your information.</p><p>The hosting provider may process technical request data to deliver the site.</p>');
 article('/terms/','Terms & conditions','Website information and enquiries.','<p>Website descriptions are general information. A booking request is pending until the studio approves it. Your private status page shows whether it has been approved and the confirmed appointment time. Pricing and any service terms are agreed separately.</p>');
 
-pages.set('/pricing/',document('Pricing','Rear-section window tint prices for standard and ceramic film.',
-  '<section class="section wrap detail pricing-page"><p class="eyebrow">Pricing</p><h1>Window tinting.</h1><p class="intro">Compare standard and ceramic rear-section tint by vehicle type.</p>'+tintTable+'<p class="pricing-note">For Teslas, front-section or full-car tinting, and vehicle-specific pricing, contact us for a quote.'+(b.email?' Email <a href="mailto:'+h(b.email)+'">'+h(b.email)+'</a>.':'')+'</p>'+tintBooking+'</section>','/pricing/'));
+pages.set('/pricing/',document('Pricing','Rear-section window tint prices for standard and ceramic film.',`
+<section class="pricing-hero">
+  <div class="wrap pricing-hero-grid">
+    <div class="pricing-hero-copy">
+      <p class="eyebrow">Window tint pricing</p>
+      <h1>A cleaner<br>finish<span>.</span></h1>
+      <p class="intro">Compare standard and ceramic rear-section tint, priced by vehicle type.</p>
+      <a class="pricing-jump" href="#tint-rates">See tint prices <span aria-hidden="true">↓</span></a>
+    </div>
+    <div class="pricing-hero-photo"><img src="/images/window-tinting.jpg" alt="Concept photograph showing dark rear side windows on a grey car" fetchpriority="high" width="512" height="341"></div>
+  </div>
+</section>
+<section class="pricing-rates light" id="tint-rates">
+  <div class="wrap pricing-rates-grid">
+    <div class="pricing-rates-copy"><p class="eyebrow">Rear section</p><h2>Find your fit.</h2><p>Choose your vehicle type to compare film prices.</p></div>
+    ${tintTable}
+    <aside class="pricing-next"><div><h3>Need a different quote?</h3><p>For Teslas, front-section or full-car tinting, and vehicle-specific pricing, contact us for a quote.</p>${b.email?'<a class="pricing-email" href="mailto:'+h(b.email)+'">'+h(b.email)+'</a>':''}</div>${tintBooking}</aside>
+  </div>
+</section>`,'/pricing/'));
 pages.set('/booking-status/',document('Booking status','Check your appointment request.',
   '<section class="section wrap detail"><h1>Booking status.</h1><p>Use the private reference from your request to see the latest update.</p><form method="post" class="booking-status-form" data-booking-status><label>Booking reference<input name="reference" required maxlength="36" autocomplete="off"></label><button class="button">Check status ↗</button></form><p id="booking-result" role="status"></p></section>','/booking-status/'));
 pages.set('/owner/',document('Booking dashboard','Owner booking dashboard.',
