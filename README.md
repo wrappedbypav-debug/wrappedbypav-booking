@@ -39,4 +39,5 @@ With npm installed, run `npm run lint` for the supplied syntax checks. The produ
 
 
 The follow-up verification passed strict TypeScript checking, a production export, and automated Chrome interactions at 390 × 844, 820 × 1024, and 1440 × 1000. Local Lighthouse scored 92/100 for mobile performance and 100/100 for desktop performance, with 100/100 in accessibility, best practices, and SEO in both profiles. Lab results may vary by run and deployment.
+Set up Cloudflare deployment
 
