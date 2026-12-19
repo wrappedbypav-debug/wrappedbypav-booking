@@ -48,7 +48,7 @@ async function owner(request,secret) {
   return difference === 0;
 }
 async function create(body,db) {
-  const limits = {name:120,email:254,phone:60,make:120,model:120,year:4,notes:1500,preferred_date:10};
+  const limits = {name:120,email:254,phone:60,make:120,model:120,year:4,notes:1500,preferred_date:16};
   const fields = Object.fromEntries(Object.keys(limits).map(key=>[key,string(body,key)]));
   const {name,email,phone,make,model,year,notes,preferred_date:date} = fields;
   const chosen = Array.isArray(body.services) ? [...new Set(body.services)] : [];
@@ -56,10 +56,16 @@ async function create(body,db) {
   if (!uuid.test(id) || Object.entries(limits).some(([key,max])=>fields[key].length>max)) return error('Check the length of your details and try again.');
   if (!name || !make || !model || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || phone.replace(/\D/g,'').length<5 ||
       !/^\d{4}$/.test(year) || +year<1886 || +year>new Date().getUTCFullYear()+1) return error('Enter valid contact and vehicle details.');
-  if (!validDate(date) || date<now().slice(0,10)) return error('Choose a preferred date from today onward.');
+  if (!validSlot(date) || date<=now()) return error('Choose an available appointment time.');
   if (!chosen.length || chosen.length>serviceNames.size || chosen.some(service=>!serviceNames.has(service))) return error('Select at least one valid service.');
-  await db.prepare(`INSERT INTO bookings(id,name,email,phone,make,model,year,services,notes,preferred_date)
-    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(id,name,email,phone,make,model,year,JSON.stringify(chosen),notes,date).run();
+  const result = await db.prepare(`INSERT INTO bookings(id,name,email,phone,make,model,year,services,notes,preferred_date)
+    SELECT ?,?,?,?,?,?,?,?,?,s.starts_at FROM appointment_slots s
+    WHERE s.starts_at=? AND NOT EXISTS (
+      SELECT 1 FROM bookings b WHERE b.status='approved' AND b.starts_at<s.ends_at AND b.ends_at>s.starts_at
+    ) ON CONFLICT(id) DO NOTHING`).bind(id,name,email,phone,make,model,year,JSON.stringify(chosen),notes,date).run();
+  if (!result.meta.changes && !await db.prepare('SELECT id FROM bookings WHERE id=?').bind(id).first()) {
+    return error('That time is no longer available. Choose another slot.',409);
+  }
   return json({id},201);
 }
 async function decision(body,db) {
@@ -83,6 +89,40 @@ async function decision(body,db) {
   return result.meta.changes ? json({ok:true}) : error('The request changed or the selected time overlaps an approved appointment. Refresh and try again.',409);
 }
 
+async function availability(body,db,admin) {
+  const month = string(body,'month');
+  if (!/^\d{4}-\d{2}$/.test(month) || !validDate(month+'-01')) return error('Choose a valid month.');
+  const from = month+'-01T00:00';
+  const until = month+'-32T00:00';
+  const slots = await db.prepare(`SELECT s.starts_at, s.ends_at FROM appointment_slots s
+    WHERE s.starts_at>=? AND s.starts_at<?
+    AND (? OR (s.starts_at>? AND NOT EXISTS (
+      SELECT 1 FROM bookings b WHERE b.status='approved' AND b.starts_at<s.ends_at AND b.ends_at>s.starts_at
+    ))) ORDER BY s.starts_at`).bind(from,until,Number(admin),now()).all();
+  if (!admin) return json({slots:slots.results});
+  const appointments = await db.prepare(`SELECT name, starts_at, ends_at FROM bookings
+    WHERE status='approved' AND starts_at<? AND ends_at>? ORDER BY starts_at`).bind(until,from).all();
+  return json({slots:slots.results,appointments:appointments.results});
+}
+
+async function changeSlot(body,db) {
+  const action = string(body,'action');
+  const start = string(body,'start'), end = string(body,'end');
+  if (!validSlot(start)) return error('Choose a valid start.');
+  if (action === 'remove') {
+    await db.prepare('DELETE FROM appointment_slots WHERE starts_at=?').bind(start).run();
+    return json({ok:true});
+  }
+  if (action !== 'publish' || !validSlot(end) || start<=now() || end<=start || start.slice(0,10)!==end.slice(0,10)) {
+    return error('Choose future start and end times on the same day.');
+  }
+  const result = await db.prepare(`INSERT INTO appointment_slots(starts_at,ends_at)
+    SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM appointment_slots WHERE starts_at<? AND ends_at>?)
+    AND NOT EXISTS (SELECT 1 FROM bookings WHERE status='approved' AND starts_at<? AND ends_at>?)`)
+    .bind(start,end,end,start,end,start).run();
+  return result.meta.changes ? json({ok:true}) : error('That time overlaps a published slot or confirmed appointment.',409);
+}
+
 export default {
   async fetch(request,env) {
     const {pathname,origin} = new URL(request.url);
@@ -97,9 +137,13 @@ export default {
         if (!(await env.BOOKING_LIMIT.limit({key:'owner:'+ip})).success) return error('Too many attempts. Try again in a minute.',429);
         return error('Enter a valid owner access key.',401);
       }
-      if (!admin && !(await env.BOOKING_LIMIT.limit({key:'public:'+ip})).success) return error('Too many requests. Try again in a minute.',429);
+      if (!admin && !(await env.BOOKING_LIMIT.limit({key:pathname+':'+ip})).success) return error('Too many requests. Try again in a minute.',429);
       const body = await readJson(request);
       if (!body) return error('Send a valid request under 8 KB.');
+      if (pathname === '/api/availability' || pathname === '/api/owner/calendar') {
+        return await availability(body,env.BOOKINGS,admin);
+      }
+      if (pathname === '/api/owner/slots') return await changeSlot(body,env.BOOKINGS);
       if (pathname === '/api/bookings') return await create(body,env.BOOKINGS);
       if (pathname === '/api/bookings/status') {
         const id = string(body,'id').toLowerCase();
@@ -112,7 +156,7 @@ export default {
         if (!['pending','approved','declined','cancelled'].includes(status)) return error('Choose a valid status.');
         const offset = body.offset;
         if (!Number.isSafeInteger(offset) || offset<0 || offset>100000) return error('Invalid page.');
-        const {results} = await env.BOOKINGS.prepare('SELECT * FROM bookings WHERE status=? ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?').bind(status,offset).all();
+        const {results} = await env.BOOKINGS.prepare('SELECT b.*, s.ends_at AS preferred_end FROM bookings b LEFT JOIN appointment_slots s ON s.starts_at=b.preferred_date WHERE b.status=? ORDER BY b.created_at DESC,b.id DESC LIMIT 26 OFFSET ?').bind(status,offset).all();
         return json({bookings:results.slice(0,25),more:results.length>25});
       }
       if (pathname === '/api/owner/decision') return await decision(body,env.BOOKINGS);

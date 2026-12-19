@@ -17,6 +17,9 @@ if (bookingForm) {
   const error = document.querySelector('#service-error');
   const firstService = bookingForm.querySelector('[name=service]');
   let requestId;
+  const calendar = mountCalendar(bookingForm.querySelector('[data-calendar]'), bookingRequest, {
+    onSelect: slot => { bookingForm.elements.preferred_date.value = slot?.starts_at || ''; }
+  });
   const selected = new URLSearchParams(location.search).get('service');
   for (const input of bookingForm.querySelectorAll('[name=service]')) {
     if (input.value === selected) input.checked = true;
@@ -31,6 +34,11 @@ if (bookingForm) {
     event.preventDefault();
     const data = new FormData(bookingForm);
     const services = data.getAll('service');
+    if (!data.get('preferred_date')) {
+      status.textContent = 'Choose a day and time first.';
+      bookingForm.querySelector('[data-next-month]').focus();
+      return;
+    }
     if (!services.length) {
       error.hidden = false;
       firstService.setAttribute('aria-invalid','true');
@@ -50,6 +58,7 @@ if (bookingForm) {
       link.textContent = 'Save this private status link';
       status.append(link);
       bookingForm.reset();
+      calendar.clearSelection();
       requestId = undefined;
     } catch (failure) {
       status.textContent = failure.message;
@@ -106,6 +115,7 @@ if (ownerForm) {
   let offset = 0;
   let more = false;
   let busy = false;
+  let ownerCalendar;
 
   function node(tag,text,parent) {
     const element = document.createElement(tag);
@@ -129,7 +139,7 @@ if (ownerForm) {
     node('h2',row.name + ' · ' + row.make + ' ' + row.model + ' (' + row.year + ')',card);
     node('p',row.email + ' · ' + row.phone,card);
     node('p',JSON.parse(row.services).join(' · '),card);
-    node('p','Preferred date: ' + row.preferred_date,card);
+    node('p','Requested: ' + (row.preferred_date.includes('T') ? formatBookingTime(row.preferred_date) : row.preferred_date),card);
     if (row.notes) node('p',row.notes,card);
     if (row.starts_at) node('p','Appointment: ' + formatBookingTime(row.starts_at) + ' to ' + formatBookingTime(row.ends_at) + ' (Europe/Dublin)',card);
     if (!['approved','pending'].includes(row.status)) return;
@@ -142,7 +152,8 @@ if (ownerForm) {
         input.type = 'datetime-local';
         input.name = name;
         input.required = true;
-        input.value = row.preferred_date + 'T' + (name === 'start' ? '09:00' : '10:00');
+        input.value = name === 'start' && row.preferred_date.includes('T') ? row.preferred_date :
+          name === 'end' && row.preferred_end ? row.preferred_end : '';
       }
     }
     const options = row.status === 'pending' ? [['approve','Approve appointment'],['decline','Decline request']] : [['cancel','Cancel appointment']];
@@ -165,6 +176,7 @@ if (ownerForm) {
         const data = new FormData(actions);
         await bookingRequest('owner/decision',{id:row.id,action,start:data.get('start'),end:data.get('end')},key);
         await refresh('Booking updated.');
+        void ownerCalendar?.refresh();
       } catch (failure) {
         message.textContent = failure.message;
       } finally {
@@ -204,7 +216,10 @@ if (ownerForm) {
     key = ownerForm.elements.key.value;
     ownerForm.reset();
     await refresh();
-    if (ownerForm.hidden) filter.focus();
+    if (ownerForm.hidden) {
+      filter.focus();
+      ownerCalendar ||= mountCalendar(dashboard.querySelector('[data-calendar]'),bookingRequest,{key:()=>key});
+    }
     else {
       key = '';
       ownerForm.elements.key.focus();
