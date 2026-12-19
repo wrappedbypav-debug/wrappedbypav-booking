@@ -39,3 +39,9 @@ export const faqs = [
 
 
 
+
+export const rearTintPrices = [
+  { vehicles: 'Hatchbacks and coupes', standard: 150, ceramic: 180 },
+  { vehicles: 'Sedans and estates', standard: 180, ceramic: 210 },
+  { vehicles: 'Jeeps and SUVs', standard: 220, ceramic: 250 },
+];
